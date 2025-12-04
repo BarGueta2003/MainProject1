@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Flight Tracker</title>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;700;900&display=swap" rel="stylesheet">
+    
+    <script src="//unpkg.com/three"></script>
+    <script src="//unpkg.com/globe.gl"></script>
+
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; font-family: 'Heebo', sans-serif; background: #000; }
+        
+        .home-btn {
+            position: absolute; top: 20px; left: 20px; z-index: 200;
+            color: rgba(255,255,255,0.6); text-decoration: none; font-size: 0.9rem; transition: 0.3s;
+        }
+        .home-btn:hover { color: white; }
+
+        .intro-ui {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            z-index: 100; text-align: center; color: white;
+            transition: opacity 0.5s ease;
+        }
+        .intro-ui h1 {
+            font-size: 4rem; font-weight: 900; margin: 0;
+            text-shadow: 0 4px 10px rgba(0,0,0,0.5); letter-spacing: -2px;
+        }
+        .intro-ui p { font-size: 1.2rem; color: #cbd5e1; margin-bottom: 2rem; }
+        
+        .start-btn {
+            background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+            color: white; border: none; padding: 15px 40px; border-radius: 50px;
+            font-size: 1.2rem; font-weight: bold; cursor: pointer;
+            box-shadow: 0 0 20px rgba(37, 99, 235, 0.5);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .start-btn:hover { transform: scale(1.05); box-shadow: 0 0 30px rgba(37, 99, 235, 0.8); }
+
+        .tracker-ui {
+            display: none; 
+            position: absolute; top: 20px; right: 20px; z-index: 100;
+            background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px);
+            padding: 25px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1);
+            width: 280px; text-align: left; animation: fadeIn 0.5s ease-out;
+        }
+        .tracker-ui h2 { margin: 0 0 15px 0; color: white; font-size: 1.5rem; }
+        
+        input {
+            width: 100%; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+            padding: 12px; border-radius: 10px; color: white; font-family: inherit; font-weight: bold;
+            box-sizing: border-box; margin-bottom: 10px;
+        }
+        input:focus { outline: none; border-color: #38bdf8; background: rgba(255,255,255,0.15); }
+
+        .action-btn {
+            width: 100%; background: #10b981; color: white; border: none; padding: 12px;
+            border-radius: 10px; font-weight: bold; cursor: pointer; transition: 0.3s;
+        }
+        .action-btn:hover { background: #059669; }
+        
+        .status-msg { font-size: 0.8rem; margin-top: 10px; min-height: 1.2em; font-weight: 500; }
+        .note { font-size: 0.75rem; color: #94a3b8; margin-top: 15px; border-top: 1px solid #334155; padding-top: 10px; line-height: 1.4; }
+
+        /* --- HUD STYLES --- */
+        .flight-hud {
+            display: none; 
+            position: absolute; top: 80px; left: 20px; z-index: 90;
+            background: rgba(15, 23, 42, 0.85); border-left: 4px solid #10b981;
+            padding: 20px; width: 230px; color: white; border-radius: 0 12px 12px 0;
+            font-family: 'Courier New', monospace; backdrop-filter: blur(8px);
+            animation: slideIn 0.5s ease-out;
+            box-shadow: 5px 0 20px rgba(0,0,0,0.5);
+        }
+        
+        .hud-route {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 15px; padding-bottom: 15px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+        .route-col { text-align: center; flex: 1; }
+        .airport-code {
+            font-size: 1.2rem; font-weight: 900; color: white;
+            text-shadow: 0 0 10px rgba(255,255,255,0.3);
+        }
+        
+        .route-icon-container {
+            width: 24px; height: 24px;
+            transform: rotate(90deg);
+            display: flex; align-items: center; justify-content: center;
+        }
+        .route-icon-svg {
+            fill: #38bdf8; width: 100%; height: 100%;
+        }
+        
+        .route-btn {
+            background: transparent; border: 1px solid #38bdf8; color: #38bdf8;
+            font-size: 0.7rem; padding: 4px 8px; border-radius: 4px;
+            cursor: pointer; margin-top: 5px; width: 100%;
+            transition: 0.2s;
+        }
+        .route-btn:hover { background: #38bdf8; color: #000; }
+        
+        .hud-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px; }
+        .hud-row { margin-bottom: 8px; font-size: 0.85rem; display: flex; flex-direction: column; }
+        .hud-label { color: #94a3b8; font-size: 0.7rem; letter-spacing: 1px; }
+        .hud-val { color: #38bdf8; font-weight: bold; font-size: 1rem; }
+        .hud-sub { color: #64748b; font-size: 0.8rem; }
+        
+        .live-dot { height: 8px; width: 8px; background-color: #ef4444; border-radius: 50%; display: inline-block; box-shadow: 0 0 8px #ef4444; animation: pulse 2s infinite; }
+
+        .plane-marker {
+            width: 40px; height: 40px; cursor: pointer;
+            transform: translate(-50%, -50%); 
+            pointer-events: none; 
+        }
+        .plane-rotator {
+            width: 100%; height: 100%; display: flex; justify-content: center; align-items: center;
+            transition: transform 1.5s ease-in-out; 
+        }
+        .plane-svg {
+            width: 100%; height: 100%; fill: #fbbf24; 
+            filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.9));
+        }
+
+        /* --- ZOOM CONTROLS --- */
+        .zoom-controls {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            z-index: 150;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .zoom-btn {
+            width: 45px;
+            height: 45px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(8px);
+            border-radius: 12px;
+            color: white;
+            font-size: 1.5rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+        }
+
+        .zoom-btn:hover {
+            background: #38bdf8;
+            color: #0f172a;
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(56, 189, 248, 0.4);
+        }
+
+        .zoom-btn:active {
+            transform: translateY(0);
+        }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes slideIn { from { opacity: 0; transform: translateX(-20px); } to { opacity: 1; transform: translateX(0); } }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <a href="index.html" class="home-btn">➜ Back to Dashboard</a>
+
+    <div class="zoom-controls">
+        <button class="zoom-btn" onclick="updateZoom('in')" title="Zoom In">+</button>
+        <button class="zoom-btn" onclick="updateZoom('out')" title="Zoom Out">−</button>
+    </div>
+
+    <div id="introUI" class="intro-ui">
+        <h1>Global Sky View</h1>
+        <p>Real-Time Air Traffic Intelligence</p>
+        <button class="start-btn" onclick="switchToTrackerMode()">Start Tracking ✈️</button>
+    </div>
+
+    <div id="trackerUI" class="tracker-ui">
+        <h2>Locate Aircraft</h2>
+        <div class="input-group">
+            <input type="text" id="flightInput" placeholder="Callsign (ELY001) or Reg (4X-EDA)">
+        </div>
+        <button class="action-btn" onclick="findFlight()">Search & Track</button>
+        <div id="statusMsg" class="status-msg">Ready to connect.</div>
+        
+        <div class="note">
+            <b>Supports:</b> Callsign or Tail Number.<br>
+            Try: <b>ELY001</b>, <b>BAW164</b><br>
+            Or Reg: <b>4X-EDA</b>
+        </div>
+    </div>
+
+    <div id="flightHUD" class="flight-hud">
+        <div class="hud-route">
+            <div class="route-col">
+                <div class="airport-code" style="color:#94a3b8;">?</div>
+                <div class="hud-sub">ORIGIN</div>
+            </div>
+            
+            <div class="route-icon-container">
+                <svg class="route-icon-svg" viewBox="0 0 24 24">
+                    <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                </svg>
+            </div>
+            
+            <div class="route-col">
+                <div class="airport-code" style="color:#94a3b8;">?</div>
+                <div class="hud-sub">DEST</div>
+            </div>
+        </div>
+        
+        <button id="btnRouteCheck" class="route-btn" onclick="">➜ Check Route on FlightAware</button>
+        <div style="margin-bottom: 15px;"></div>
+
+        <div class="hud-header">
+            <div style="width: 100%;">
+                <span class="hud-label">AIRLINE / CALLSIGN</span><br>
+                <div style="display:flex; justify-content:space-between; align-items: center;">
+                    <div style="display:flex; flex-direction:column;">
+                        <span id="hudAirline" style="font-size: 0.8rem; color: #fbbf24; margin-bottom:2px;">Unknown Airline</span>
+                        <span id="hudCallsign" style="font-size: 1.2rem; font-weight: 900; color:white;">---</span> 
+                    </div>
+                    <div style="display:flex; align-items:center; gap:5px;">
+                        <span class="live-dot"></span> <span style="font-size:0.7rem;">LIVE</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="hud-row">
+            <span class="hud-label">ALTITUDE</span> 
+            <div><span id="hudAltFt" class="hud-val">0 ft</span> <span id="hudAltM" class="hud-sub">/ 0 m</span></div>
+        </div>
+        <div class="hud-row">
+            <span class="hud-label">GROUND SPEED</span> 
+            <div><span id="hudSpdKts" class="hud-val">0 kts</span> <span id="hudSpdKmh" class="hud-sub">/ 0 km/h</span></div>
+        </div>
+        
+        <div class="hud-row">
+            <span class="hud-label">LAT / LNG</span> 
+            <span id="hudCoords" class="hud-val" style="font-size:0.85rem;">0.00, 0.00</span>
+        </div>
+        
+        <div class="hud-row">
+            <span class="hud-label">AIRCRAFT TYPE</span> 
+            <span id="hudType" class="hud-val" style="font-size:0.85rem;">---</span>
+        </div>
+    </div>
+
+    <div id="globeViz"></div>
+
+    <script>
+        // --- מאגר חברות תעופה מורחב ---
+        const AIRLINES = {
+            'ELY': 'El Al Israel Airlines',
+            'BAW': 'British Airways',
+            'UAL': 'United Airlines',
+            'DAL': 'Delta Air Lines',
+            'AAL': 'American Airlines',
+            'DLH': 'Lufthansa',
+            'AFR': 'Air France',
+            'THY': 'Turkish Airlines',
+            'UAE': 'Emirates',
+            'QTR': 'Qatar Airways',
+            'KLM': 'KLM Royal Dutch',
+            'SWR': 'Swiss International',
+            'IZR': 'Arkia Israeli',
+            'AIZ': 'Arkia Israeli',
+            'ISR': 'Israir Airlines',
+            'EZY': 'easyJet',
+            'RYR': 'Ryanair',
+            'WZZ': 'Wizz Air',
+            'SIA': 'Singapore Airlines',
+            'JAL': 'Japan Airlines',
+            'ANA': 'All Nippon Airways',
+            'VIR': 'Virgin Atlantic',
+            'QFA': 'Qantas',
+            'ETH': 'Ethiopian Airlines',
+            'AIC': 'Air India',
+            'CSN': 'China Southern',
+            'CES': 'China Eastern',
+            'AZA': 'ITA Airways',
+            'IBE': 'Iberia',
+            'SAS': 'SAS Scandinavian',
+            'FIN': 'Finnair',
+            'NLY': 'Lauda Europe',
+            'TOM': 'TUI Airways',
+            'TRA': 'Transavia'
+        };
+
+        function getAirlineName(callsign) {
+            if (!callsign || callsign.length < 3) return "Private / Unknown";
+            const prefix = callsign.substring(0, 3).toUpperCase();
+            return AIRLINES[prefix] || "Unknown Airline";
+        }
+
+        // --- 1. SETUP 3D PLANE MODEL ---
+        function createPlaneMesh() {
+            const group = new THREE.Group();
+            const scale = 1.5; 
+            group.scale.set(scale, scale, scale);
+
+            const fuselageMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+            const wingMat = new THREE.MeshLambertMaterial({ color: '#38bdf8' });
+            const lightMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+
+            const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.5, 12), fuselageMat);
+            fuselage.rotation.x = Math.PI / 2;
+            
+            const wings = new THREE.Mesh(new THREE.BoxGeometry(2, 0.05, 0.4), wingMat);
+            const tail = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.3), wingMat);
+            tail.position.set(0, 0, -0.6);
+            
+            const vStab = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.3), wingMat);
+            vStab.position.set(0, 0.2, -0.6);
+
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), lightMat);
+            
+            group.add(fuselage, wings, tail, vStab, beacon);
+            return group;
+        }
+
+        // --- 2. GLOBE INITIALIZATION ---
+        const world = Globe()
+            (document.getElementById('globeViz'))
+            .globeImageUrl('8k_earth_daymap.jpg')
+            .bumpImageUrl('//unpkg.com/three-globe/example/img/earth-topology.png')
+            .backgroundImageUrl('//unpkg.com/three-globe/example/img/night-sky.png')
+            .atmosphereColor('#3a228a')
+            .atmosphereAltitude(0.25)
+            .width(window.innerWidth)
+            .height(window.innerHeight);
+
+        world.objectLat('lat').objectLng('lng').objectAltitude('alt');
+        world.objectThreeObject(() => createPlaneMesh());
+        world.objectLabel('name');
+        world.objectRotation(d => ({ x: 0, y: 0, z: d.heading || 0 }));
+
+        world.htmlElementsData([]); 
+        world.htmlLat('lat').htmlLng('lng');
+        world.htmlElement(d => {
+            const el = document.createElement('div');
+            el.className = 'plane-marker';
+            el.title = d.name;
+            el.innerHTML = `
+                <div class="plane-rotator" style="transform: rotate(${d.heading}deg)">
+                    <svg class="plane-svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                    </svg>
+                </div>
+            `;
+            return el;
+        });
+
+        world.controls().autoRotate = true;
+        world.controls().autoRotateSpeed = 0.6;
+
+        // --- ZOOM FUNCTIONALITY ---
+        function updateZoom(direction) {
+            const currentPOV = world.pointOfView();
+            let newAltitude = currentPOV.altitude;
+
+            if (direction === 'in') {
+                newAltitude *= 0.65; // Zoom in faster
+            } else {
+                newAltitude *= 1.4; // Zoom out
+            }
+
+            // Limit zoom levels
+            if (newAltitude < 0.1) newAltitude = 0.1;
+            if (newAltitude > 4.0) newAltitude = 4.0;
+
+            world.pointOfView({ 
+                lat: currentPOV.lat, 
+                lng: currentPOV.lng, 
+                altitude: newAltitude 
+            }, 400); // 400ms transition time
+        }
+
+        function initAtmosphereMode() {
+            const N_FLIGHTS = 150;
+            const randomFlights = [...Array(N_FLIGHTS).keys()].map(() => ({
+                startLat: (Math.random() - 0.5) * 160,
+                startLng: (Math.random() - 0.5) * 360,
+                endLat: (Math.random() - 0.5) * 160,
+                endLng: (Math.random() - 0.5) * 360,
+                color: [['red', 'white', 'blue', 'green'][Math.round(Math.random() * 3)], ['red', 'white', 'blue', 'green'][Math.round(Math.random() * 3)]]
+            }));
+
+            world.arcsData(randomFlights);
+            world.arcColor('color');
+            world.arcDashLength(() => Math.random());
+            world.arcDashGap(() => Math.random());
+            world.arcDashAnimateTime(() => Math.random() * 4000 + 500);
+            world.arcStroke(0.5);
+        }
+        initAtmosphereMode();
+
+        function switchToTrackerMode() {
+            document.getElementById('introUI').classList.add('hidden');
+            document.getElementById('trackerUI').style.display = 'block';
+            world.arcsData([]); 
+            world.controls().autoRotateSpeed = 0.2;
+        }
+
+        // --- 5. REAL-TIME API LOGIC ---
+        let trackingInterval = null;
+        let isSearching = false;
+
+        const API_CALLSIGN = "https://api.airplanes.live/v2/callsign/";
+        const API_REG = "https://api.airplanes.live/v2/reg/";
+        const API_HEX = "https://api.airplanes.live/v2/icao/"; 
+
+        async function findFlight() {
+            let cleanInput = document.getElementById('flightInput').value.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+            const status = document.getElementById('statusMsg');
+            
+            if(!cleanInput || isSearching) return;
+
+            isSearching = true;
+            status.innerText = "Scanning Global Airspace...";
+            status.style.color = "#fbbf24"; 
+
+            try {
+                let response = await fetch(API_CALLSIGN + cleanInput);
+                let data = await response.json();
+                let flight = (data.ac && data.ac.length > 0) ? data.ac[0] : null;
+
+                if (!flight) {
+                    status.innerText = "Checking Registration...";
+                    response = await fetch(API_REG + cleanInput);
+                    if (response.ok) {
+                        data = await response.json();
+                        if (data.ac && data.ac.length > 0) flight = data.ac[0];
+                    }
+                }
+
+                if (flight) {
+                    const foundCallsign = flight.flight ? flight.flight.trim() : cleanInput;
+                    const hexCode = flight.hex; 
+
+                    status.innerText = `Found: ${foundCallsign}. Tracking.`;
+                    status.style.color = "#4ade80"; 
+                    
+                    startLiveUpdate(hexCode, foundCallsign); 
+                } else {
+                    throw new Error("Not Found");
+                }
+
+            } catch (err) {
+                console.error(err);
+                status.innerText = "Flight not found or inactive.";
+                status.style.color = "#ef4444"; 
+                world.objectsData([]); 
+                world.htmlElementsData([]); 
+                document.getElementById('flightHUD').style.display = 'none';
+            }
+            isSearching = false;
+        }
+
+        function startLiveUpdate(hexCode, displayName) {
+            document.getElementById('flightHUD').style.display = 'block';
+            updatePosition(hexCode, displayName, true); 
+            
+            if(trackingInterval) clearInterval(trackingInterval);
+            trackingInterval = setInterval(() => updatePosition(hexCode, displayName, false), 5000); 
+        }
+
+        async function updatePosition(hexCode, displayName, shouldCenter = false) {
+            try {
+                const response = await fetch(API_HEX + hexCode);
+                const data = await response.json();
+                
+                if(data.ac && data.ac.length > 0) {
+                    const flight = data.ac[0];
+
+                    const lat = flight.lat;
+                    const lng = flight.lon;
+                    
+                    const altFeetRaw = flight.alt_baro || flight.alt_geom || 0; 
+                    const altMeters = altFeetRaw * 0.3048; 
+
+                    const speedKnots = flight.gs || 0;
+                    const speedKmh = Math.round(speedKnots * 1.852);
+                    
+                    const trueTrack = flight.track || 0;
+                    const aircraftType = flight.t || "Unknown Type";
+                    const reg = flight.r || "";
+                    
+                    const airlineName = getAirlineName(displayName);
+
+                    const currentFlightData = [{
+                        lat: lat,
+                        lng: lng,
+                        alt: altMeters / 150000, 
+                        name: displayName,
+                        heading: trueTrack 
+                    }];
+
+                    world.objectsData(currentFlightData);
+                    world.htmlElementsData(currentFlightData);
+                    world.controls().autoRotate = false;
+                    
+                    if (shouldCenter) {
+                        world.pointOfView({
+                            lat: lat,
+                            lng: lng,
+                            altitude: 1.8 
+                        }, 2000); 
+                    }
+                    
+                    // Update HUD
+                    document.getElementById('hudCallsign').innerText = displayName;
+                    document.getElementById('hudAirline').innerText = airlineName;
+                    
+                    document.getElementById('hudAltFt').innerText = Math.round(altFeetRaw).toLocaleString() + " ft";
+                    document.getElementById('hudAltM').innerText = "/ " + Math.round(altMeters).toLocaleString() + " m";
+                    document.getElementById('hudSpdKts').innerText = Math.round(speedKnots) + " kts";
+                    document.getElementById('hudSpdKmh').innerText = "/ " + speedKmh + " km/h";
+                    
+                    // -- כאן עדכון הקואורדינטות בזמן אמת --
+                    document.getElementById('hudCoords').innerText = lat.toFixed(4) + ", " + lng.toFixed(4);
+                    
+                    document.getElementById('hudType').innerText = aircraftType + " (" + reg + ")";
+                    
+                    // Update Link
+                    const flightAwareLink = `https://flightaware.com/live/flight/${displayName}`;
+                    document.getElementById('btnRouteCheck').setAttribute('onclick', `window.open('${flightAwareLink}', '_blank')`);
+                }
+            } catch (err) {
+                console.log("Stream update failed, retrying...");
+            }
+        }
+
+        window.addEventListener('resize', () => {
+            world.width(window.innerWidth);
+            world.height(window.innerHeight);
+        });
+    </script>
+</body>
+</html>
